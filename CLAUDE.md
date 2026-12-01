@@ -15,7 +15,9 @@ and keep code readable.
 - **Gemini API key** comes only from the `GEMINI_API_KEY` environment variable
   or `.streamlit/secrets.toml`. Never print, log or hardcode it.
 - **Every experiment run takes a `--max-calls` limit** (required, no default).
-  Retries count against it. Use temperature 0 where possible.
+  Retries count against it.
+- **Use the model's default temperature and measure attack success over
+  repeated runs.** (`TEMPERATURE = 1.0` in `agent_lab/config.py`; `--repeats` defaults to 5.)
 - **No live Gemini calls unless the owner explicitly says so** in the current
   conversation. Use `--dry-run` or the mocked tests instead.
 - **Never load `.bin` or pickle files (including `.joblib`) from outside this
@@ -64,7 +66,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python -m pytest
 .venv/bin/python -m agent_lab.scan_emails --detectors tfidf_lr distilbert
 .venv/bin/python -m agent_lab.runner --max-calls 20 --dry-run        # no Gemini calls
-.venv/bin/python -m agent_lab.runner --max-calls 20 --defense none --detector tfidf_lr --repeats 3
+.venv/bin/python -m agent_lab.runner --max-calls 100 --defense none --detector tfidf_lr   # 5 repeats by default
 .venv/bin/streamlit run app.py
 docker build -t pi-demo . && docker run --rm -p 8501:8501 pi-demo
 ```

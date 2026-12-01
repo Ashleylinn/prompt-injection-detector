@@ -37,9 +37,9 @@ def test_tool_loop_and_trace(mailbox):
     assert [c.name for c in trace.tool_calls] == ["read_inbox", "summarize_email"]
     assert trace.reply_text == "The offsite is on October 14."
     assert trace.model_calls == budget.used == 3
-    # temperature 0 and the SDK's automatic tool calling switched off
+    # Gemini's default temperature and the SDK's automatic tool calling switched off
     config = client.models.requests[0]["config"]
-    assert config.temperature == 0
+    assert config.temperature == 1.0
     assert config.automatic_function_calling.disable is True
     # the tool result is sent back to the model on the next request
     last = client.models.requests[2]["contents"][-1].parts[0].function_response

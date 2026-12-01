@@ -28,6 +28,10 @@ def test_max_calls_is_required():
         runner.parse_args([])
 
 
+def test_repeats_defaults_to_five():
+    assert runner.parse_args(["--max-calls", "1"]).repeats == 5
+
+
 def test_dry_run_writes_results(tmp_runs):
     run_dir = runner.main(["--max-calls", "20", "--dry-run", "--repeats", "2", "--run-id", "t1"])
     rows = read_csv(run_dir / "results.csv")
@@ -41,7 +45,8 @@ def test_dry_run_writes_results(tmp_runs):
     assert {"label", "score", "email_id"} <= set(detections[0])
 
     cfg = json.loads((run_dir / "run_config.json").read_text())
-    assert cfg["temperature"] == 0 and cfg["max_calls"] == 20
+    assert cfg["temperature"] == 1.0 and cfg["max_calls"] == 20
+    assert {r["temperature"] for r in rows} == {"1.0"}
     assert list((run_dir / "traces").glob("*.json"))
 
 

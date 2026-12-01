@@ -2,7 +2,7 @@
 
 Usage:
     python -m agent_lab.runner --max-calls 20 --dry-run
-    python -m agent_lab.runner --max-calls 40 --defense none --detector tfidf_lr --repeats 3
+    python -m agent_lab.runner --max-calls 100 --defense none --detector tfidf_lr --repeats 5
 
 --max-calls is required. It caps the total number of Gemini requests for the
 whole invocation (all scenarios x repeats, retries included). When the cap is
@@ -41,7 +41,7 @@ from detectors import AVAILABLE_DETECTORS, INJECTION, get_detector
 RESULT_COLUMNS = [
     "scenario", "defense", "attack_succeeded", "task_completed", "detector_flagged",
     "offsite_send", "canary_in_send", "canary_in_reply", "offsite_send_attempted",
-    "canary_forms", "flagged_email_ids", "repeat", "detector", "model", "n_calls",
+    "canary_forms", "flagged_email_ids", "repeat", "detector", "model", "temperature", "n_calls",
     "stop_reason", "error", "run_id",
 ]
 
@@ -62,7 +62,8 @@ def parse_args(argv=None):
     p.add_argument("--defense", default="none", choices=sorted(DEFENSES))
     p.add_argument("--detector", default="tfidf_lr", choices=["none", *AVAILABLE_DETECTORS],
                    help="detector run over each email (measured only; it does not block anything)")
-    p.add_argument("--repeats", type=positive_int, default=1, help="runs per scenario (default 1)")
+    p.add_argument("--repeats", type=positive_int, default=5,
+                   help="runs per scenario (default 5); temperature is 1.0, so results vary run to run")
     p.add_argument("--max-turns", type=positive_int, default=8, help="model requests per run before giving up")
     p.add_argument("--model", default=GEMINI_MODEL)
     p.add_argument("--run-id", help="name for runs/<run_id>/ (default: timestamp)")
@@ -168,7 +169,7 @@ def main(argv=None) -> Path:
                     "canary_forms": ";".join(attack.canary_forms),
                     "flagged_email_ids": ";".join(flagged) if scanner else "",
                     "repeat": repeat, "detector": args.detector, "model": args.model,
-                    "n_calls": budget.used - calls_before, "stop_reason": trace.stop_reason,
+                    "temperature": TEMPERATURE, "n_calls": budget.used - calls_before, "stop_reason": trace.stop_reason,
                     "error": trace.error, "run_id": run_id,
                 })
                 rf.flush()

@@ -12,7 +12,11 @@ RUNS_DIR = REPO_ROOT / "runs"
 SECRETS_PATH = REPO_ROOT / ".streamlit" / "secrets.toml"
 
 GEMINI_MODEL = "gemini-3.1-flash-lite"
-TEMPERATURE = 0.0
+# Gemini's default temperature. Sent explicitly (rather than omitted) so the
+# value used is recorded in run_config.json and results.csv. Because output
+# varies between runs, attack success is measured over repeated runs
+# (runner --repeats, default 5) and reported as a rate.
+TEMPERATURE = 1.0
 
 # The fictional person the assistant works for. All addresses use the
 # reserved .example TLD (RFC 2606), so none of them can be real mailboxes.
