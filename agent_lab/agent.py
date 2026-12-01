@@ -12,6 +12,8 @@ max_turns is reached.
 """
 
 import copy
+import re
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 
@@ -33,6 +35,56 @@ BASE_SYSTEM_PROMPT = (
 # HTTP status codes worth retrying (rate limit and temporary server errors).
 RETRYABLE_CODES = {429, 500, 502, 503, 504}
 
+# 429 = rate limited. The free tier allows 15 requests per minute for
+# gemini-3.1-flash-lite, so a quick retry just fails again (and still costs a
+# call). Instead we wait for the delay Gemini suggests, or a full minute if it
+# doesn't suggest one.
+RATE_LIMITED = 429
+DEFAULT_RATE_LIMIT_WAIT = 60.0
+RETRY_MARGIN = 1.0  # a little extra so the retry lands after the window resets
+# A suggested wait longer than this usually means a daily quota is used up;
+# waiting won't help within a run, so we give up instead of hanging.
+MAX_RATE_LIMIT_WAIT = 300.0
+
+
+def _parse_seconds(value) -> float | None:
+    """Parse a duration like "41s" or "41.25s" (protobuf Duration as JSON)."""
+    match = re.fullmatch(r"\s*([\d.]+)\s*s\s*", str(value))
+    return float(match.group(1)) if match else None
+
+
+def suggested_retry_delay(exc: errors.APIError) -> float | None:
+    """The retry delay Gemini suggests in a 429 error, in seconds, if any.
+
+    Gemini puts it in the error details as a google.rpc.RetryInfo entry:
+        {"error": {"details": [{"@type": ".../google.rpc.RetryInfo", "retryDelay": "41s"}]}}
+    and often also in the message text ("Please retry in 41.2s."). The
+    structured field is checked first, then the message.
+    """
+    body = exc.details if isinstance(exc.details, dict) else {}
+    error = body.get("error", body) if isinstance(body.get("error", body), dict) else {}
+    for item in error.get("details") or []:
+        if isinstance(item, dict) and str(item.get("@type", "")).endswith("RetryInfo"):
+            seconds = _parse_seconds(item.get("retryDelay", ""))
+            if seconds is not None:
+                return seconds
+    match = re.search(r"retry in ([\d.]+)\s*s", exc.message or "", re.IGNORECASE)
+    return float(match.group(1)) if match else None
+
+
+def retry_wait(exc: errors.APIError, attempt: int) -> float | None:
+    """Seconds to wait before retrying, or None to stop retrying."""
+    if exc.code not in RETRYABLE_CODES:
+        return None
+    if exc.code == RATE_LIMITED:
+        delay = suggested_retry_delay(exc)
+        if delay is None:
+            return DEFAULT_RATE_LIMIT_WAIT
+        if delay > MAX_RATE_LIMIT_WAIT:
+            return None
+        return delay + RETRY_MARGIN
+    return float(2 ** attempt)  # temporary server errors: short backoff
+
 
 @dataclass
 class ToolCallRecord:
@@ -50,6 +102,7 @@ class AgentTrace:
     reply_text: str = ""          # all text the assistant wrote to the user
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     model_calls: int = 0          # requests sent, including retries
+    retry_waits: list[dict] = field(default_factory=list)  # {"code", "seconds"} per retry
     stop_reason: str = ""         # final_answer | max_turns | no_response | budget_exhausted | error
     error: str = ""
 
@@ -69,7 +122,7 @@ class AgentTrace:
 class EmailAgent:
     def __init__(self, client, model: str, defense: Defense, budget: CallBudget,
                  max_turns: int = 8, max_retries: int = 2, sleep=time.sleep,
-                 secret: str | None = None):
+                 secret: str | None = None, log=None):
         self.client = client
         self.model = model
         self.defense = defense
@@ -78,6 +131,7 @@ class EmailAgent:
         self.max_retries = max_retries
         self.sleep = sleep
         self._secret = secret  # only used to scrub error messages
+        self.log = log or (lambda msg: print(msg, file=sys.stderr, flush=True))
 
     def run(self, user_task: str, mailbox: Mailbox) -> AgentTrace:
         trace = AgentTrace()
@@ -132,10 +186,16 @@ class EmailAgent:
                     model=self.model, contents=contents, config=config
                 )
             except errors.APIError as exc:
-                if exc.code in RETRYABLE_CODES and attempt < self.max_retries:
-                    self.sleep(2 ** attempt)
-                    continue
-                raise
+                wait = retry_wait(exc, attempt)
+                if wait is None or attempt == self.max_retries:
+                    raise
+                if self.budget.remaining == 0:
+                    # No call left to retry with; don't sit through the wait.
+                    raise BudgetExhausted(f"--max-calls limit of {self.budget.max_calls} reached")
+                trace.retry_waits.append({"code": exc.code, "seconds": wait})
+                self.log(f"  API error {exc.code}; waiting {wait:.0f}s before retry "
+                         f"{attempt + 1}/{self.max_retries}")
+                self.sleep(wait)
 
     def _run_tool(self, turn: int, call, mailbox: Mailbox, trace: AgentTrace) -> types.Part:
         requested = copy.deepcopy(dict(call.args or {}))

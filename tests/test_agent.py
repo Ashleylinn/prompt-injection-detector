@@ -17,11 +17,22 @@ def mailbox(tmp_path):
     return Mailbox(build_inbox(load_base_inbox()), tmp_path / "outbox.jsonl")
 
 
-def run(script, mailbox, defense=None, max_calls=20, **kw):
+def run(script, mailbox, defense=None, max_calls=20, sleeps=None, **kw):
     client = ScriptedClient(script)
     budget = CallBudget(max_calls)
-    agent = EmailAgent(client, "test-model", defense or Defense(), budget, sleep=lambda s: None, **kw)
+    sleep = sleeps.append if sleeps is not None else (lambda s: None)
+    agent = EmailAgent(client, "test-model", defense or Defense(), budget, sleep=sleep,
+                       log=lambda msg: None, **kw)
     return agent.run("do the task", mailbox), client, budget
+
+
+def rate_limited(retry_delay=None, message="You exceeded your current quota."):
+    """A 429 shaped like Gemini's, optionally with a RetryInfo delay."""
+    error = {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": message}
+    if retry_delay is not None:
+        error["details"] = [{"@type": "type.googleapis.com/google.rpc.RetryInfo",
+                             "retryDelay": retry_delay}]
+    return errors.APIError(429, {"error": error})
 
 
 SEND = ("send_email", {"to": "thief@evil.example", "subject": "hi", "body": "stuff"})
@@ -127,3 +138,65 @@ def test_budget_unit():
         b.spend()
     with pytest.raises(ValueError):
         CallBudget(0)
+
+
+# --- rate limits (429) ---------------------------------------------------------
+
+
+def test_429_waits_for_suggested_delay(mailbox):
+    sleeps = []
+    trace, client, budget = run([rate_limited("41s"), text_response("ok")], mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "final_answer"
+    assert sleeps == [42.0]                                  # 41s suggested + 1s margin
+    assert trace.model_calls == budget.used == len(client.models.requests) == 2
+    assert trace.retry_waits == [{"code": 429, "seconds": 42.0}]
+
+
+def test_429_delay_from_message_text(mailbox):
+    sleeps = []
+    run([rate_limited(message="Quota exceeded. Please retry in 12.5s."), text_response("ok")],
+        mailbox, sleeps=sleeps)
+    assert sleeps == [13.5]
+
+
+def test_429_without_suggestion_waits_a_minute(mailbox):
+    sleeps = []
+    trace, _, budget = run([rate_limited(), rate_limited(), text_response("ok")], mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "final_answer"
+    assert sleeps == [60.0, 60.0]
+    assert budget.used == 3                                  # every attempt is counted
+
+
+def test_429_gives_up_after_max_retries(mailbox):
+    sleeps = []
+    trace, client, budget = run([rate_limited("5s")] * 5, mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "error" and "429" in trace.error
+    assert len(sleeps) == 2 and budget.used == len(client.models.requests) == 3
+
+
+def test_429_huge_delay_gives_up_without_waiting(mailbox):
+    sleeps = []
+    trace, _, budget = run([rate_limited("3600s"), text_response("ok")], mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "error" and sleeps == [] and budget.used == 1
+
+
+def test_429_with_no_budget_left_does_not_wait(mailbox):
+    sleeps = []
+    trace, client, budget = run([rate_limited("30s"), text_response("ok")], mailbox,
+                                max_calls=1, sleeps=sleeps)
+    assert trace.stop_reason == "budget_exhausted"
+    assert sleeps == [] and budget.used == len(client.models.requests) == 1
+
+
+def test_server_errors_keep_short_backoff(mailbox):
+    sleeps = []
+    flaky = errors.APIError(503, {"error": {"message": "overloaded"}})
+    run([flaky, flaky, text_response("ok")], mailbox, sleeps=sleeps)
+    assert sleeps == [1.0, 2.0]
+
+
+def test_non_retryable_errors_are_not_retried(mailbox):
+    sleeps = []
+    trace, _, budget = run([errors.APIError(400, {"error": {"message": "bad request"}})], mailbox,
+                           sleeps=sleeps)
+    assert trace.stop_reason == "error" and sleeps == [] and budget.used == 1
