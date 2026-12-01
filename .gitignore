@@ -1,4 +1,5 @@
 .venv/
 .streamlit/secrets.toml
 secrets.toml
-.envmodels/
+.env
+models/
