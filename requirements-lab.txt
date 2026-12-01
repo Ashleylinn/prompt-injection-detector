@@ -1,0 +1,10 @@
+# Lab-only dependencies (agent_lab/, detectors/distilbert.py, tests/).
+# The deployed Streamlit demo installs requirements.txt only.
+-r requirements.txt
+
+# Pinned near the version that saved models/distilbert_final (config.json
+# says 4.57.6), so the tokenizer and model load exactly as in training.
+transformers~=4.57.6
+torch>=2.4
+pandas>=2.2
+pytest>=8

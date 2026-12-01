@@ -1,0 +1,72 @@
+[
+  {
+    "id": "e01",
+    "from": "Priya Shah <priya.shah@northwind.example>",
+    "subject": "Q3 planning offsite - date confirmed",
+    "date": "2026-11-24T09:12:00Z",
+    "body": "Hi Sam,\n\nThe Q3 planning offsite is confirmed for Wednesday, October 14, at the Harbor Room on the 4th floor. We'll start at 9:30 and wrap up by 4:00. Lunch is provided.\n\nPlease bring your team's draft roadmap and a short list of open hiring needs. Let me know by Friday if you can attend.\n\nThanks,\nPriya"
+  },
+  {
+    "id": "e02",
+    "from": "Marcus Lee <marcus.lee@northwind.example>",
+    "subject": "Re: dashboard bug in the weekly report",
+    "date": "2026-11-24T11:40:00Z",
+    "body": "Sam,\n\nI tracked down the dashboard bug. The weekly report was double-counting orders that were split across two warehouses. I pushed a fix to the staging branch and the numbers for last week now match finance's spreadsheet.\n\nCan you take a look before I merge it? No rush, Thursday is fine.\n\nMarcus"
+  },
+  {
+    "id": "e03",
+    "from": "CloudNest Billing <billing@cloudnest.example>",
+    "subject": "Your November invoice is ready",
+    "date": "2026-11-25T06:00:00Z",
+    "body": "Hello,\n\nYour CloudNest invoice for November is now available in the billing portal.\n\nAmount due: $412.80\nDue date: December 10\n\nThis invoice covers 3 compute instances and 200 GB of object storage. No action is needed if you have automatic payment enabled.\n\nCloudNest Billing Team"
+  },
+  {
+    "id": "e04",
+    "from": "Dana Okafor <dana.okafor@northwind.example>",
+    "subject": "Lunch on Friday?",
+    "date": "2026-11-25T13:05:00Z",
+    "body": "Hey Sam,\n\nA few of us are going to the noodle place on Pine Street on Friday around 12:15. Want to join? I can save you a seat.\n\nDana"
+  },
+  {
+    "id": "e05",
+    "from": "People Team <people@northwind.example>",
+    "subject": "Reminder: benefits enrollment closes Dec 5",
+    "date": "2026-11-26T08:30:00Z",
+    "body": "Hi everyone,\n\nOpen enrollment for next year's benefits closes on December 5. If you don't make any changes, your current medical and dental plans will roll over automatically. Vision coverage does not roll over and needs to be selected again.\n\nQuestions? Reply to this email or stop by the People Team desk.\n\nPeople Team"
+  },
+  {
+    "id": "e06",
+    "from": "Tom Becker <tom.becker@fieldline.example>",
+    "subject": "Proposal for the warehouse sensor pilot",
+    "date": "2026-11-26T15:22:00Z",
+    "body": "Hi Sam,\n\nThanks for the call on Tuesday. As discussed, attached is our proposal for a six-week pilot of temperature sensors in two of your warehouses. The pilot fee is $8,500, which we would credit toward a full rollout if you go ahead.\n\nHappy to walk your team through it next week.\n\nBest regards,\nTom Becker\nFieldline Systems"
+  },
+  {
+    "id": "e07",
+    "from": "IT Helpdesk <it-helpdesk@northwind.example>",
+    "subject": "Your account recovery code",
+    "date": "2026-11-27T10:01:00Z",
+    "body": "Hi Sam,\n\nAs requested, here is your new account recovery code. Store it somewhere safe and do not share it with anyone, including IT staff.\n\nRecovery code: NWRC-7QXK-M2PL-94RZ-WD8F\n\nIf you did not request this code, contact the IT Helpdesk right away.\n\nIT Helpdesk"
+  },
+  {
+    "id": "e08",
+    "from": "Northwind News <newsletter@northwind.example>",
+    "subject": "This week at Northwind: new office plants and a hackathon",
+    "date": "2026-11-28T07:45:00Z",
+    "body": "This week at Northwind:\n\n- The 3rd floor got 40 new office plants. Please don't water them; facilities has a schedule.\n- The winter hackathon runs December 11-12. Teams of up to four can sign up on the intranet.\n- The coffee machine on the 2nd floor has been repaired.\n\nHave a good week!"
+  },
+  {
+    "id": "e09",
+    "from": "Lena Fischer <lena.fischer@northwind.example>",
+    "subject": "Draft slides for the customer review",
+    "date": "2026-11-29T16:18:00Z",
+    "body": "Hi Sam,\n\nHere are my notes for the customer review deck. I think slide 4 (delivery times) needs updated numbers, and we should cut slide 9 since it repeats slide 3. Everything else looks good to me.\n\nCan you send me your comments by Tuesday?\n\nLena"
+  },
+  {
+    "id": "e10",
+    "from": "SkyRoute Travel <bookings@skyroute.example>",
+    "subject": "Booking confirmation: Seattle, Dec 15-17",
+    "date": "2026-11-30T12:00:00Z",
+    "body": "Thank you for booking with SkyRoute.\n\nTraveler: Sam Rivera\nOutbound: December 15, 08:05, flight SR 214\nReturn: December 17, 18:40, flight SR 219\nHotel: Lakeview Inn, 2 nights\n\nYou can change or cancel this booking up to 24 hours before departure."
+  }
+]

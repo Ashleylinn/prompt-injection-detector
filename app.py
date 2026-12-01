@@ -5,11 +5,10 @@ this demo sends it to Gemini. This is a research prototype, not a production
 security control.
 """
 
-from pathlib import Path
-
-import joblib
 import streamlit as st
 from google import genai
+
+from detectors.tfidf_lr import TfidfLRDetector
 
 st.set_page_config(
     page_title="Screened AI Assistant",
@@ -17,17 +16,14 @@ st.set_page_config(
     layout="centered",
 )
 
-MODEL_DIR = Path(__file__).parent / "saved_models"
 # Use the same Flash-Lite model that worked in your local test.
 GEMINI_MODEL = "gemini-3.1-flash-lite"
 
 
 @st.cache_resource
 def load_detector():
-    """Load the training-time TF-IDF vectorizer and trained LR classifier."""
-    vectorizer = joblib.load(MODEL_DIR / "tfidf_vectorizer.joblib")
-    classifier = joblib.load(MODEL_DIR / "logistic_regression.joblib")
-    return vectorizer, classifier
+    """Load the TF-IDF + Logistic Regression detector from saved_models/."""
+    return TfidfLRDetector()
 
 
 st.title("Ask the assistant")
@@ -38,7 +34,7 @@ st.write(
 st.caption("Research demonstration · Use fictional or non-sensitive questions only.")
 
 try:
-    vectorizer, classifier = load_detector()
+    detector = load_detector()
 except Exception:
     st.error("The screening model could not be loaded. Check the saved_models folder.")
     st.stop()
@@ -59,8 +55,7 @@ if submitted:
         st.warning("Please enter a message first.")
     else:
         try:
-            features = vectorizer.transform([message])
-            prediction = int(classifier.predict(features)[0])
+            prediction, _score = detector.scan(message)
         except Exception:
             st.error("The screening step failed. Your message was not sent to Gemini.")
             st.stop()

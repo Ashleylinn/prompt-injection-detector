@@ -1,0 +1,12 @@
+# Allowlist: the build context contains only what the demo image needs.
+# This keeps models/ (268 MB), runs/, notebooks and any secrets.toml out of
+# the context entirely, not just out of the image.
+*
+!Dockerfile
+!requirements.txt
+!app.py
+!detectors/__init__.py
+!detectors/base.py
+!detectors/tfidf_lr.py
+!saved_models/tfidf_vectorizer.joblib
+!saved_models/logistic_regression.joblib

@@ -7,7 +7,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py .
-COPY saved_models/ ./saved_models/
+
+# Only the detector code the demo needs. detectors/distilbert.py and models/
+# (DistilBERT) are lab-only and are deliberately left out of the image.
+COPY detectors/__init__.py detectors/base.py detectors/tfidf_lr.py ./detectors/
+
+# Only the TF-IDF vectorizer and Logistic Regression model.
+COPY saved_models/tfidf_vectorizer.joblib saved_models/logistic_regression.joblib ./saved_models/
 
 RUN useradd -m -u 1000 user \
     && chown -R user:user /app

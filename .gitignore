@@ -3,3 +3,10 @@
 secrets.toml
 .env
 models/
+
+# Agent-lab run outputs (logs, traces, results) - one folder per run.
+runs/
+
+__pycache__/
+.pytest_cache/
+.DS_Store
