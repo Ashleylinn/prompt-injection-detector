@@ -88,9 +88,10 @@ def _make_client_factory(dry_run: bool):
 
     from google import genai
 
+    from agent_lab.agent import gemini_http_options
     from agent_lab.config import get_api_key
     key = get_api_key()
-    client = genai.Client(api_key=key)
+    client = genai.Client(api_key=key, http_options=gemini_http_options())
     return (lambda: client), key
 
 

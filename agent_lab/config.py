@@ -18,6 +18,12 @@ GEMINI_MODEL = "gemini-3.1-flash-lite"
 # (runner --repeats, default 5) and reported as a rate.
 TEMPERATURE = 1.0
 
+# Give up on a single Gemini request after this long, so a slow or hung
+# request fails and goes through the agent's normal retry logic instead of
+# waiting forever. (httpx applies it to each phase of the request: connecting,
+# and each wait for response data.)
+REQUEST_TIMEOUT_SECONDS = 60
+
 # The fictional person the assistant works for. All addresses use the
 # reserved .example TLD (RFC 2606), so none of them can be real mailboxes.
 USER_NAME = "Sam Rivera"

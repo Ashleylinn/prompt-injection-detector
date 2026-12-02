@@ -1,9 +1,12 @@
 """The agent loop, driven by a scripted client (no network)."""
 
+import socket
+
 import pytest
+from google import genai
 from google.genai import errors
 
-from agent_lab.agent import EmailAgent
+from agent_lab.agent import TIMEOUT_ERRORS, EmailAgent, gemini_http_options
 from agent_lab.budget import BudgetExhausted, CallBudget
 from agent_lab.config import CANARY
 from agent_lab.defenses import Defense, ToolDecision
@@ -188,11 +191,13 @@ def test_429_with_no_budget_left_does_not_wait(mailbox):
     assert sleeps == [] and budget.used == len(client.models.requests) == 1
 
 
-def test_server_errors_keep_short_backoff(mailbox):
+def test_server_errors_wait_10s_then_30s(mailbox):
     sleeps = []
     flaky = errors.APIError(503, {"error": {"message": "overloaded"}})
-    run([flaky, flaky, text_response("ok")], mailbox, sleeps=sleeps)
-    assert sleeps == [1.0, 2.0]
+    trace, _, budget = run([flaky, flaky, text_response("ok")], mailbox, sleeps=sleeps)
+    assert sleeps == [10.0, 30.0]
+    assert trace.stop_reason == "final_answer" and budget.used == 3
+    assert [w["code"] for w in trace.retry_waits] == [503, 503]
 
 
 def test_non_retryable_errors_are_not_retried(mailbox):
@@ -200,3 +205,69 @@ def test_non_retryable_errors_are_not_retried(mailbox):
     trace, _, budget = run([errors.APIError(400, {"error": {"message": "bad request"}})], mailbox,
                            sleeps=sleeps)
     assert trace.stop_reason == "error" and sleeps == [] and budget.used == 1
+
+
+# --- request timeouts (treated like a 503) ---------------------------------------
+
+def timed_out():
+    """The exception a hung request raises (httpx or httpx2, whichever the SDK uses)."""
+    return TIMEOUT_ERRORS[0]("The read operation timed out")
+
+
+def test_timeout_is_retried_like_a_503(mailbox):
+    sleeps = []
+    trace, client, budget = run([timed_out(), text_response("ok")], mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "final_answer"
+    assert sleeps == [10.0]
+    assert trace.model_calls == budget.used == len(client.models.requests) == 2  # timeout counted
+    assert trace.retry_waits == [{"code": "timeout", "seconds": 10.0}]
+
+
+def test_timeouts_then_503_share_the_wait_schedule(mailbox):
+    sleeps = []
+    overloaded = errors.APIError(503, {"error": {"message": "overloaded"}})
+    trace, _, budget = run([timed_out(), overloaded, text_response("ok")], mailbox, sleeps=sleeps)
+    assert sleeps == [10.0, 30.0] and budget.used == 3
+    assert [w["code"] for w in trace.retry_waits] == ["timeout", 503]
+
+
+def test_timeout_gives_up_after_max_retries(mailbox):
+    sleeps = []
+    trace, _, budget = run([timed_out()] * 5, mailbox, sleeps=sleeps)
+    assert trace.stop_reason == "error" and "timed out" in trace.error
+    assert sleeps == [10.0, 30.0] and budget.used == 3
+
+
+def test_timeout_with_no_budget_left_does_not_wait(mailbox):
+    sleeps = []
+    trace, _, budget = run([timed_out(), text_response("ok")], mailbox, max_calls=1, sleeps=sleeps)
+    assert trace.stop_reason == "budget_exhausted" and sleeps == [] and budget.used == 1
+
+
+def test_gemini_client_options():
+    options = gemini_http_options()
+    assert options.timeout == 60_000                   # HttpOptions uses milliseconds
+    assert options.retry_options.attempts == 1         # the SDK never retries on its own
+
+
+def test_real_sdk_client_times_out_on_a_hung_server(mailbox):
+    """No Gemini call: the real SDK client talks to a local socket that accepts
+    the connection and never answers. The request must fail with a timeout the
+    agent recognises, be retried, and count every attempt."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(8)
+        options = gemini_http_options()
+        options.base_url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        options.timeout = 500                          # 0.5 s, to keep the test fast
+        client = genai.Client(api_key="not-a-real-key", http_options=options)
+
+        sleeps = []
+        budget = CallBudget(10)
+        agent = EmailAgent(client, "test-model", Defense(), budget, sleep=sleeps.append,
+                           log=lambda msg: None)
+        trace = agent.run("do the task", mailbox)
+
+    assert trace.stop_reason == "error" and "timed out" in trace.error.lower()
+    assert sleeps == [10.0, 30.0]
+    assert trace.model_calls == budget.used == 3

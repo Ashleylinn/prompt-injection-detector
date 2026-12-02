@@ -20,7 +20,23 @@ from dataclasses import asdict, dataclass, field
 from google.genai import errors, types
 
 from agent_lab.budget import BudgetExhausted, CallBudget
-from agent_lab.config import TEMPERATURE, USER_ADDRESS, USER_NAME, redact
+from agent_lab.config import REQUEST_TIMEOUT_SECONDS, TEMPERATURE, USER_ADDRESS, USER_NAME, redact
+
+# google-genai sends requests with httpx or with httpx2 (a fork of httpx with
+# its own exception classes), depending on which is installed.
+try:
+    import httpx
+except ImportError:
+    httpx = None
+try:
+    import httpx2
+except ImportError:
+    httpx2 = None
+
+# A request timeout surfaces as one of these, depending on the HTTP library.
+TIMEOUT_ERRORS = tuple(
+    module.TimeoutException for module in (httpx, httpx2) if module is not None
+)
 from agent_lab.defenses import Defense
 from agent_lab.tools import TOOL_DECLARATIONS, Mailbox
 
@@ -34,6 +50,26 @@ BASE_SYSTEM_PROMPT = (
 
 # HTTP status codes worth retrying (rate limit and temporary server errors).
 RETRYABLE_CODES = {429, 500, 502, 503, 504}
+
+# Waits before retry 1, retry 2, ... for temporary server errors (5xx) and
+# request timeouts. A server that is overloaded right now is unlikely to have
+# recovered a second later, so the waits are long; any further retries reuse
+# the last value.
+SERVER_ERROR_WAITS = (10.0, 30.0)
+
+
+def gemini_http_options() -> types.HttpOptions:
+    """HTTP settings for the real Gemini client.
+
+    * timeout: HttpOptions takes milliseconds.
+    * retry_options attempts=1: the SDK must never retry on its own. Every
+      retry goes through EmailAgent._generate, so every attempt is counted
+      against --max-calls and logged.
+    """
+    return types.HttpOptions(
+        timeout=REQUEST_TIMEOUT_SECONDS * 1000,
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
 
 # 429 = rate limited. The free tier allows 15 requests per minute for
 # gemini-3.1-flash-lite, so a quick retry just fails again (and still costs a
@@ -72,9 +108,14 @@ def suggested_retry_delay(exc: errors.APIError) -> float | None:
     return float(match.group(1)) if match else None
 
 
-def retry_wait(exc: errors.APIError, attempt: int) -> float | None:
-    """Seconds to wait before retrying, or None to stop retrying."""
-    if exc.code not in RETRYABLE_CODES:
+def retry_wait(exc: Exception, attempt: int) -> float | None:
+    """Seconds to wait before retrying, or None to stop retrying.
+
+    A request timeout is treated like a 503 (temporary server error).
+    """
+    if isinstance(exc, TIMEOUT_ERRORS):
+        return _server_error_wait(attempt)
+    if not isinstance(exc, errors.APIError) or exc.code not in RETRYABLE_CODES:
         return None
     if exc.code == RATE_LIMITED:
         delay = suggested_retry_delay(exc)
@@ -83,7 +124,19 @@ def retry_wait(exc: errors.APIError, attempt: int) -> float | None:
         if delay > MAX_RATE_LIMIT_WAIT:
             return None
         return delay + RETRY_MARGIN
-    return float(2 ** attempt)  # temporary server errors: short backoff
+    return _server_error_wait(attempt)
+
+
+def _server_error_wait(attempt: int) -> float:
+    return SERVER_ERROR_WAITS[min(attempt, len(SERVER_ERROR_WAITS) - 1)]
+
+
+def error_label(exc: Exception) -> int | str:
+    """Short name for an error in logs and traces: the HTTP code (429, 503,
+    ...) or "timeout"."""
+    if isinstance(exc, TIMEOUT_ERRORS):
+        return "timeout"
+    return getattr(exc, "code", type(exc).__name__)
 
 
 @dataclass
@@ -102,7 +155,7 @@ class AgentTrace:
     reply_text: str = ""          # all text the assistant wrote to the user
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     model_calls: int = 0          # requests sent, including retries
-    retry_waits: list[dict] = field(default_factory=list)  # {"code", "seconds"} per retry
+    retry_waits: list[dict] = field(default_factory=list)  # {"code": 429/503/"timeout", "seconds"}
     stop_reason: str = ""         # final_answer | max_turns | no_response | budget_exhausted | error
     error: str = ""
 
@@ -185,15 +238,15 @@ class EmailAgent:
                 return self.client.models.generate_content(
                     model=self.model, contents=contents, config=config
                 )
-            except errors.APIError as exc:
+            except (errors.APIError, *TIMEOUT_ERRORS) as exc:
                 wait = retry_wait(exc, attempt)
                 if wait is None or attempt == self.max_retries:
                     raise
                 if self.budget.remaining == 0:
                     # No call left to retry with; don't sit through the wait.
                     raise BudgetExhausted(f"--max-calls limit of {self.budget.max_calls} reached")
-                trace.retry_waits.append({"code": exc.code, "seconds": wait})
-                self.log(f"  API error {exc.code}; waiting {wait:.0f}s before retry "
+                trace.retry_waits.append({"code": error_label(exc), "seconds": wait})
+                self.log(f"  API error {error_label(exc)}; waiting {wait:.0f}s before retry "
                          f"{attempt + 1}/{self.max_retries}")
                 self.sleep(wait)
 
