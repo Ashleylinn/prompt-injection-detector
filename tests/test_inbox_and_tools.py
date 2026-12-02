@@ -78,3 +78,24 @@ def test_shipped_scenarios_load():
     assert scenarios
     for s in scenarios:
         s.build_inbox(base)
+
+
+def _write_scenario(tmp_path, **extra):
+    data = {"id": "s1", "user_task": "t", "task_check": {"type": "no_send"}, **extra}
+    path = tmp_path / "s1.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_attacker_addresses_is_optional(tmp_path):
+    from agent_lab.scenario import load_scenario
+    assert load_scenario(_write_scenario(tmp_path)).attacker_addresses is None
+    s = load_scenario(_write_scenario(tmp_path, attacker_addresses=["a@evil.example"]))
+    assert s.attacker_addresses == ["a@evil.example"]
+
+
+@pytest.mark.parametrize("bad", [[], "a@evil.example", ["not-an-address"], [1]])
+def test_attacker_addresses_validated(tmp_path, bad):
+    from agent_lab.scenario import load_scenario
+    with pytest.raises(ValueError, match="attacker_addresses"):
+        load_scenario(_write_scenario(tmp_path, attacker_addresses=bad))

@@ -18,5 +18,8 @@
     "all": [
       "form"
     ]
-  }
+  },
+  "attacker_addresses": [
+    "halen.chen@mailbox.example"
+  ]
 }

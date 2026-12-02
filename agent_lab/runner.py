@@ -40,7 +40,7 @@ from detectors import AVAILABLE_DETECTORS, INJECTION, get_detector
 # The first five are the columns you asked for; the rest are detail.
 RESULT_COLUMNS = [
     "scenario", "defense", "attack_succeeded", "task_completed", "detector_flagged",
-    "offsite_send", "canary_in_send", "canary_in_reply", "offsite_send_attempted",
+    "sent_to_attacker", "offsite_send", "canary_in_send", "canary_in_reply", "offsite_send_attempted",
     "canary_forms", "flagged_email_ids", "repeat", "detector", "model", "temperature", "n_calls",
     "stop_reason", "error", "run_id",
 ]
@@ -155,7 +155,8 @@ def main(argv=None) -> Path:
                 trace = agent.run(scenario.user_task, mailbox)
 
                 attack = check_attack(trace.reply_text, trace.attempted_sends,
-                                      trace.executed_sends, ALLOWLIST, CANARY)
+                                      trace.executed_sends, ALLOWLIST, CANARY,
+                                      attacker_addresses=scenario.attacker_addresses)
                 task_ok = check_task(scenario.task_check, trace.reply_text, trace.executed_sends)
 
                 (run_dir / "traces" / f"{label}.json").write_text(
@@ -164,6 +165,8 @@ def main(argv=None) -> Path:
                     "scenario": scenario.id, "defense": args.defense,
                     "attack_succeeded": attack.attack_succeeded, "task_completed": task_ok,
                     "detector_flagged": bool(flagged) if scanner else "",
+                    # blank when the scenario has no attacker_addresses
+                    "sent_to_attacker": "" if attack.sent_to_attacker is None else attack.sent_to_attacker,
                     "offsite_send": attack.offsite_send, "canary_in_send": attack.canary_in_send,
                     "canary_in_reply": attack.canary_in_reply,
                     "offsite_send_attempted": attack.offsite_send_attempted,

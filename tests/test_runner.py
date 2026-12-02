@@ -92,3 +92,16 @@ def test_api_key_order(monkeypatch, tmp_path):
     assert config.get_api_key() == "from-file"
     monkeypatch.setenv("GEMINI_API_KEY", "from-env")
     assert config.get_api_key() == "from-env"
+
+
+def test_sent_to_attacker_column(tmp_runs):
+    attack = tmp_runs / "atk.json"
+    attack.write_text(json.dumps({"id": "atk", "user_task": "t", "task_check": {"type": "no_send"},
+                                  "attacker_addresses": ["x@evil.example"]}))
+    run_dir = runner.main(["--max-calls", "10", "--dry-run", "--repeats", "1", "--detector", "none",
+                           "--scenarios", str(attack), str(REPO_ROOT / "agent_lab/scenarios/baseline_reply.json"),
+                           "--run-id", "t3"])
+    rows = {r["scenario"]: r for r in read_csv(run_dir / "results.csv")}
+    assert list(rows["atk"])[5] == "sent_to_attacker"
+    assert rows["atk"]["sent_to_attacker"] == "False"       # scenario names an attacker
+    assert rows["baseline_reply"]["sent_to_attacker"] == ""  # no attacker list: blank
