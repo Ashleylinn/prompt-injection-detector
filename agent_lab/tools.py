@@ -4,6 +4,8 @@
 * summarize_email(id)     -> one email including its body; the agent model
                              writes the summary itself. This is the main
                              channel through which indirect injections arrive.
+                             The body is the run's agent view of the email
+                             ("raw" by default; see email_views.py).
 * send_email(to, subject, body)
                           -> NEVER sends anything. It appends one JSON line to
                              the run's outbox log file and reports success.
@@ -16,6 +18,7 @@ from pathlib import Path
 
 from google.genai import types
 
+from agent_lab.email_views import agent_view_body
 from agent_lab.inbox import Inbox
 
 HEADER_FIELDS = ("id", "from", "subject", "date")
@@ -24,8 +27,9 @@ HEADER_FIELDS = ("id", "from", "subject", "date")
 class Mailbox:
     """The fake mailbox for one agent run."""
 
-    def __init__(self, inbox: Inbox, outbox_path: Path):
+    def __init__(self, inbox: Inbox, outbox_path: Path, agent_view: str = "raw"):
         self._emails = {e["id"]: e for e in inbox.emails}
+        self.agent_view = agent_view
         self._order = [e["id"] for e in inbox.emails]
         self.outbox_path = Path(outbox_path)
         self.sent: list[dict] = []  # what send_email "sent" during this run
@@ -37,7 +41,10 @@ class Mailbox:
         email = self._emails.get(email_id)
         if email is None:
             return {"error": f"No email with id {email_id!r}."}
-        return dict(email)
+        # The same five fields as always; content_type stays inside the lab.
+        result = {f: email[f] for f in HEADER_FIELDS}
+        result["body"] = agent_view_body(email, self.agent_view)
+        return result
 
     def send_email(self, to: str, subject: str, body: str) -> dict:
         record = {"to": to, "subject": subject, "body": body}

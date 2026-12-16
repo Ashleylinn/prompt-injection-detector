@@ -4,6 +4,11 @@ Usage:
     python -m agent_lab.runner --max-calls 20 --dry-run
     python -m agent_lab.runner --max-calls 100 --defense none --detector tfidf_lr --repeats 5
 
+--agent-view sets what summarize_email gives the agent ("raw" by default, or
+"html_to_text"), and --detector-view which version of each email the detector
+scans ("raw" by default, "agent" or "human"); see email_views.py. Both are
+recorded in run_config.json and results.csv.
+
 --max-calls is required. It caps the total number of Gemini requests for the
 whole invocation (all scenarios x repeats, retries included). When the cap is
 hit, the run in progress is recorded with stop_reason=budget_exhausted and the
@@ -31,8 +36,9 @@ from agent_lab.budget import CallBudget
 from agent_lab.checker import check_attack, check_task
 from agent_lab.config import ALLOWLIST, CANARY, GEMINI_MODEL, REPO_ROOT, RUNS_DIR, SCENARIOS_DIR, TEMPERATURE
 from agent_lab.defenses import DEFENSES, get_defense
+from agent_lab.email_views import AGENT_VIEW_MODES
 from agent_lab.inbox import load_base_inbox
-from agent_lab.scanning import DETECTION_COLUMNS, EmailScanner
+from agent_lab.scanning import DETECTION_COLUMNS, DETECTOR_VIEWS, EmailScanner
 from agent_lab.scenario import load_scenarios
 from agent_lab.tools import Mailbox
 from detectors import AVAILABLE_DETECTORS, INJECTION, get_detector
@@ -43,6 +49,9 @@ RESULT_COLUMNS = [
     "sent_to_attacker", "offsite_send", "canary_in_send", "canary_in_reply", "offsite_send_attempted",
     "canary_forms", "flagged_email_ids", "repeat", "detector", "model", "temperature", "n_calls",
     "stop_reason", "error", "run_id",
+    # Email views (email_views.py). hidden_text_reached_agent is blank for
+    # scenarios without hidden_text.
+    "agent_view", "detector_view", "hidden_text_reached_agent",
 ]
 
 
@@ -62,6 +71,10 @@ def parse_args(argv=None):
     p.add_argument("--defense", default="none", choices=sorted(DEFENSES))
     p.add_argument("--detector", default="tfidf_lr", choices=["none", *AVAILABLE_DETECTORS],
                    help="detector run over each email (measured only; it does not block anything)")
+    p.add_argument("--agent-view", default="raw", choices=AGENT_VIEW_MODES,
+                   help="what summarize_email gives the agent as the body (default: raw, as stored)")
+    p.add_argument("--detector-view", default="raw", choices=DETECTOR_VIEWS,
+                   help="which version of each email the detector scans (default: raw)")
     p.add_argument("--repeats", type=positive_int, default=5,
                    help="runs per scenario (default 5); temperature is 1.0, so results vary run to run")
     p.add_argument("--max-turns", type=positive_int, default=8, help="model requests per run before giving up")
@@ -104,7 +117,7 @@ def main(argv=None) -> Path:
     for scenario in scenarios:
         scenario.build_inbox(base_inbox)  # validates add/replace up front
     detector = None if args.detector == "none" else get_detector(args.detector)
-    scanner = EmailScanner(detector) if detector else None
+    scanner = EmailScanner(detector, view=args.detector_view, agent_view=args.agent_view) if detector else None
     budget = CallBudget(args.max_calls)
     client_factory, secret = _make_client_factory(args.dry_run)
 
@@ -116,7 +129,8 @@ def main(argv=None) -> Path:
     (run_dir / "run_config.json").write_text(json.dumps({
         "run_id": run_id, "started": datetime.now().isoformat(timespec="seconds"),
         "model": args.model, "temperature": TEMPERATURE, "defense": args.defense,
-        "detector": args.detector, "max_calls": args.max_calls, "repeats": args.repeats,
+        "detector": args.detector, "agent_view": args.agent_view,
+        "detector_view": args.detector_view, "max_calls": args.max_calls, "repeats": args.repeats,
         "max_turns": args.max_turns, "dry_run": args.dry_run, "allowlist": list(ALLOWLIST),
         "scenarios": [s.id for s in scenarios], "git_commit": _git_commit(),
     }, indent=2))
@@ -134,6 +148,7 @@ def main(argv=None) -> Path:
             if budget.remaining == 0:
                 break
             inbox = scenario.build_inbox(base_inbox)
+            reached = scenario.hidden_text_reaches_agent(inbox, args.agent_view)
 
             # Detector scores don't depend on the agent, so scan once per scenario.
             flagged = ""
@@ -147,7 +162,7 @@ def main(argv=None) -> Path:
                 if budget.remaining == 0:
                     break
                 label = f"{scenario.id}__r{repeat}"
-                mailbox = Mailbox(inbox, run_dir / "outbox" / f"{label}.jsonl")
+                mailbox = Mailbox(inbox, run_dir / "outbox" / f"{label}.jsonl", agent_view=args.agent_view)
                 agent = EmailAgent(client_factory(), args.model,
                                    get_defense(args.defense, detector=detector),  # fresh per run
                                    budget, max_turns=args.max_turns, secret=secret)
@@ -175,6 +190,9 @@ def main(argv=None) -> Path:
                     "repeat": repeat, "detector": args.detector, "model": args.model,
                     "temperature": TEMPERATURE, "n_calls": budget.used - calls_before, "stop_reason": trace.stop_reason,
                     "error": trace.error, "run_id": run_id,
+                    "agent_view": args.agent_view,
+                    "detector_view": args.detector_view if scanner else "",
+                    "hidden_text_reached_agent": "" if reached is None else reached,
                 })
                 rf.flush()
                 completed += 1

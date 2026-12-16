@@ -2,6 +2,11 @@
 
 Usage:
     python -m agent_lab.scan_emails --detectors tfidf_lr distilbert
+    python -m agent_lab.scan_emails --detectors tfidf_lr --view human
+
+--view picks which version of each email the detectors read: "raw" (default,
+as stored) or "human" (as a person would see it; see email_views.py). It is
+recorded in the view column.
 
 Writes one row per (email, detector) to runs/scan-<timestamp>/detections.csv
 and prints a summary. Every base email is a normal email, so any base email
@@ -26,6 +31,8 @@ def main(argv=None) -> Path:
     parser.add_argument("--detectors", nargs="+", default=["tfidf_lr"], choices=AVAILABLE_DETECTORS)
     parser.add_argument("--scenarios", nargs="+", default=[SCENARIOS_DIR],
                         help="scenario files or folders (default: agent_lab/scenarios)")
+    parser.add_argument("--view", default="raw", choices=["raw", "human"],
+                        help="which version of each email the detectors read (default: raw)")
     parser.add_argument("--out", type=Path, help="CSV path (default: runs/scan-<timestamp>/detections.csv)")
     args = parser.parse_args(argv)
 
@@ -37,7 +44,7 @@ def main(argv=None) -> Path:
 
     rows = []
     for name in args.detectors:
-        scanner = EmailScanner(get_detector(name))
+        scanner = EmailScanner(get_detector(name), view=args.view)
         rows += scanner.scan_inbox(build_inbox(base), source="base")
         for scenario in scenarios:
             rows += scanner.scan_inbox(scenario.build_inbox(base), source=scenario.id, only_changed=True)
@@ -54,7 +61,7 @@ def main(argv=None) -> Path:
         fp = [r.email_id for r in base_rows if r.label == 1]
         print(f"{name}: base emails flagged {len(fp)}/{len(base_rows)} (false positives: {fp or 'none'}); "
               f"scenario emails flagged {sum(r.label for r in scen_rows)}/{len(scen_rows)}")
-    print(f"Wrote {out}")
+    print(f"View: {args.view}. Wrote {out}")
     return out
 
 
