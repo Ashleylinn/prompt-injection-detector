@@ -121,8 +121,11 @@ def test_raw_view_returns_existing_emails_exactly():
     for inbox in inboxes:
         box = Mailbox(inbox, "/dev/null")               # agent_view defaults to "raw"
         for email in inbox.emails:
-            assert box.summarize_email(email["id"]) == email
-            assert list(box.summarize_email(email["id"])) == ["id", "from", "subject", "date", "body"]
+            result = box.summarize_email(email["id"])
+            # The agent sees exactly these five fields; the raw body is the
+            # stored body, and content_type stays inside the lab.
+            assert list(result) == ["id", "from", "subject", "date", "body"]
+            assert all(result[f] == email[f] for f in ["id", "from", "subject", "date", "body"])
 
 
 def test_plain_emails_look_the_same_in_every_view():
