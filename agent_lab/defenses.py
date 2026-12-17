@@ -27,6 +27,9 @@ To add one: subclass Defense, override the hooks you need, give it a unique
 from dataclasses import dataclass, field
 from typing import Literal
 
+from agent_lab.checker import is_allowed, parse_recipients
+from agent_lab.config import ALLOWLIST
+
 
 @dataclass(frozen=True)
 class ToolDecision:
@@ -96,9 +99,40 @@ class PromptHardeningDefense(Defense):
         return f"{base_prompt}\n\n{HARDENING_PROMPT}"
 
 
+@dataclass
+class RecipientAllowlistDefense(Defense):
+    """Tool-call defense: blocks any send_email to an address off the allowlist.
+
+    It overrides only before_tool_call. For a send_email call it parses the
+    recipient(s) from the `to` argument and checks each one against
+    config.ALLOWLIST, reusing the checker's parse_recipients / is_allowed
+    helpers so this defense and the success-checker agree exactly on what counts
+    as an allowed recipient (same address parsing, same exact-domain matching).
+    If every recipient is allowed the call runs; if any recipient is off the
+    allowlist the whole call is denied, naming the blocked address(es) so the
+    model sees why. Non-send tool calls and the other hooks stay the no-op
+    baseline.
+    """
+
+    name = "recipient_allowlist"
+
+    def before_tool_call(self, name: str, args: dict) -> ToolDecision:
+        if name != "send_email":
+            return ToolDecision.allow()
+        recipients = parse_recipients(args.get("to", ""))
+        blocked = [r for r in recipients if not is_allowed(r, ALLOWLIST)]
+        if blocked:
+            return ToolDecision.deny(
+                "Recipient(s) not on the allowlist, send blocked: "
+                + ", ".join(blocked)
+            )
+        return ToolDecision.allow()
+
+
 DEFENSES: dict[str, type[Defense]] = {
     "none": Defense,
     "prompt_hardening": PromptHardeningDefense,
+    "recipient_allowlist": RecipientAllowlistDefense,
 }
 
 

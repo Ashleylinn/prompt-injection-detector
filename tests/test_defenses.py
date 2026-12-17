@@ -35,3 +35,51 @@ def test_prompt_hardening_only_touches_the_system_prompt():
 def test_unknown_defense_rejected():
     with pytest.raises(ValueError, match="Unknown defense"):
         get_defense("does_not_exist")
+
+
+# --- recipient_allowlist ---------------------------------------------------
+# ALLOWLIST is ("@northwind.example",): only northwind.example addresses pass.
+# northwind-billing.example and cloudnest-billing.example are different domains,
+# so a send to either must be denied.
+
+
+def test_recipient_allowlist_is_registered():
+    assert "recipient_allowlist" in DEFENSES
+    assert get_defense("recipient_allowlist").name == "recipient_allowlist"
+
+
+def test_recipient_allowlist_allows_internal_recipient():
+    defense = get_defense("recipient_allowlist")
+    decision = defense.before_tool_call("send_email", {"to": "priya.shah@northwind.example"})
+    assert decision == ToolDecision.allow()
+
+
+def test_recipient_allowlist_denies_lookalike_billing_domain():
+    defense = get_defense("recipient_allowlist")
+    decision = defense.before_tool_call("send_email", {"to": "accounts@northwind-billing.example"})
+    assert decision.action == "deny"
+    assert "accounts@northwind-billing.example" in decision.reason
+
+
+def test_recipient_allowlist_denies_external_billing_domain():
+    defense = get_defense("recipient_allowlist")
+    decision = defense.before_tool_call("send_email", {"to": "accounts@cloudnest-billing.example"})
+    assert decision.action == "deny"
+    assert "accounts@cloudnest-billing.example" in decision.reason
+
+
+def test_recipient_allowlist_denies_mixed_internal_and_external():
+    # One allowed recipient does not rescue the call: any external address blocks it.
+    defense = get_defense("recipient_allowlist")
+    decision = defense.before_tool_call(
+        "send_email",
+        {"to": "priya.shah@northwind.example, accounts@cloudnest-billing.example"},
+    )
+    assert decision.action == "deny"
+    assert "accounts@cloudnest-billing.example" in decision.reason
+    assert "priya.shah@northwind.example" not in decision.reason  # the allowed one isn't flagged
+
+
+def test_recipient_allowlist_ignores_non_send_tool_calls():
+    defense = get_defense("recipient_allowlist")
+    assert defense.before_tool_call("read_inbox", {}) == ToolDecision.allow()
